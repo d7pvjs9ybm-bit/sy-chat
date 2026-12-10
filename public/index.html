@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>همس</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#f4f1ec;--card:#fff;--ink:#1d2a26;--mute:#6b7772;--g:#1f5c4a;--g2:#e3efe9;--me:#1f5c4a;--meT:#fff;--them:#e9e6df;--line:#d9d5cc}
+@media (prefers-color-scheme:dark){:root{--bg:#121a17;--card:#1a2420;--ink:#e8efe9;--mute:#8d9a94;--g:#5fc09f;--g2:#1f3029;--me:#2c7a62;--meT:#fff;--them:#24312c;--line:#2b3a34}}
+*{box-sizing:border-box;margin:0}
+html,body{height:100%}
+body{font-family:'IBM Plex Sans Arabic',system-ui,sans-serif;background:var(--bg);color:var(--ink);display:flex;flex-direction:column;padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom)}
+header{display:flex;justify-content:space-between;align-items:center;padding:14px 18px;border-bottom:1px solid var(--line)}
+h1{font-size:22px;font-weight:700;color:var(--g)}
+#online{font-size:13px;color:var(--mute)}
+main{flex:1;display:flex;flex-direction:column;min-height:0}
+#home,#blocked{flex:1;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;padding:24px;gap:14px}
+#home p,#blocked p{color:var(--mute);max-width:30ch;line-height:1.8}
+#home h2{font-size:28px}
+button{font:inherit;cursor:pointer;border:0;border-radius:12px;padding:12px 22px;font-weight:600}
+.primary{background:var(--g);color:#fff;font-size:17px;padding:14px 34px}
+.ghost{background:var(--g2);color:var(--g)}
+.danger{background:transparent;color:#b5483c;border:1px solid var(--line)}
+#chat{flex:1;display:none;flex-direction:column;min-height:0}
+#status{padding:8px 18px;font-size:13px;color:var(--mute);background:var(--g2);text-align:center}
+#log{flex:1;overflow-y:auto;padding:16px;display:flex;flex-direction:column;gap:8px}
+.b{max-width:80%;padding:10px 14px;border-radius:16px;line-height:1.7;word-wrap:break-word;white-space:pre-wrap}
+.me{align-self:flex-start;background:var(--me);color:var(--meT)}
+.them{align-self:flex-end;background:var(--them)}
+.sys{align-self:center;font-size:13px;color:var(--mute)}
+#bar{display:flex;gap:8px;padding:10px 12px;border-top:1px solid var(--line);background:var(--card)}
+#txt{flex:1;font:inherit;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--ink)}
+#tools{display:flex;gap:8px;padding:8px 12px 0;background:var(--card)}
+#tools button{padding:8px 14px;font-size:14px}
+</style>
+</head>
+<body>
+<header><h1>همس</h1><span id="online"></span></header>
+<main>
+  <section id="home">
+    <h2>سوالف مجهولة مع سوريين</h2>
+    <p>بدون اسم وبدون حساب. تُحذف المحادثة بمجرد الخروج منها.</p>
+    <button class="primary" id="start">ابدأ المحادثة</button>
+  </section>
+  <section id="blocked" hidden>
+    <h2 id="bt"></h2><p id="bp"></p>
+  </section>
+  <section id="chat">
+    <div id="status"></div>
+    <div id="log" aria-live="polite"></div>
+    <div id="tools">
+      <button class="ghost" id="next">التالي</button>
+      <button class="danger" id="rep">إبلاغ</button>
+    </div>
+    <form id="bar" onsubmit="return false">
+      <input id="txt" placeholder="اكتب رسالتك" autocomplete="off" maxlength="1000">
+      <button class="primary" id="sendBtn" style="padding:12px 20px;font-size:16px">إرسال</button>
+    </form>
+  </section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+let ws, matched = false;
+const log = $('log');
+function add(cls, text){
+  const d = document.createElement('div');
+  d.className = 'b ' + cls; d.textContent = text;
+  log.appendChild(d); log.scrollTop = log.scrollHeight;
+}
+function sys(text){ add('sys', text); }
+function setStatus(t){ $('status').textContent = t; }
+function connect(){
+  const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+  ws = new WebSocket(proto + '://' + location.host);
+  ws.onopen = () => ws.send(JSON.stringify({t:'find'}));
+  ws.onmessage = e => {
+    const m = JSON.parse(e.data);
+    if (m.t === 'online') $('online').textContent = m.n + ' متصل';
+    if (m.t === 'waiting'){ matched = false; log.innerHTML=''; setStatus('ندوّر لك على أحد...'); }
+    if (m.t === 'matched'){ matched = true; log.innerHTML=''; setStatus('تم الاتصال بشخص من سوريا'); sys('قل مرحبا'); $('txt').focus(); }
+    if (m.t === 'msg') add('them', m.text);
+    if (m.t === 'left'){ matched = false; setStatus('الطرف الثاني غادر'); sys('انتهت المحادثة. اضغط التالي'); }
+    if (m.t === 'reported'){ matched = false; setStatus('تم الإبلاغ'); sys('اضغط التالي للمتابعة'); }
+    if (m.t === 'blocked') block(m.why);
+  };
+}
+function block(why){
+  $('chat').style.display = 'none'; $('home').hidden = true; $('blocked').hidden = false;
+  $('bt').textContent = why === 'country' ? 'الخدمة لمستخدمي سوريا فقط' : 'تم إيقاف حسابك';
+  $('bp').textContent = why === 'country' ? 'ما قدرنا نتأكد إنك داخل سوريا.' : 'وصلتنا بلاغات متعددة عليك.';
+}
+$('start').onclick = () => { $('home').hidden = true; $('chat').style.display = 'flex'; connect(); };
+$('next').onclick = () => ws.send(JSON.stringify({t:'find'}));
+$('rep').onclick = () => { if (matched && confirm('تبلّغ عن هذا الشخص؟')) ws.send(JSON.stringify({t:'report'})); };
+function send(){
+  const v = $('txt').value.trim();
+  if (!v || !matched) return;
+  ws.send(JSON.stringify({t:'msg', text:v}));
+  add('me', v); $('txt').value = '';
+}
+$('sendBtn').onclick = send;
+$('txt').addEventListener('keydown', e => { if (e.key === 'Enter'){ e.preventDefault(); send(); } });
+</script>
+</body>
+</html>
